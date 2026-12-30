@@ -139,6 +139,57 @@ class DashboardServicesTest {
         assertTrue(e.getMessage().contains("bad-camp-status"));
     }
 
+    /** {@code n} finished camps (last day long before the status day: CONDUCTED), one per van and village. */
+    private void conductedCamps(int n) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            rows.add(new AnyRow("van", 1 + i % 50, "state", 5, "district", 151, "tu", 1352, "facility", 88,
+                    "village", 10_000 + i, "firstDay", "2020-01-01", "lastDay", "2020-01-02", "days", 2, "people", 3,
+                    "syncedAt", "2020-01-02 01:00:00"));
+        }
+        fake.rows = sql -> rows;
+    }
+
+    @Test
+    void moreThan800CampsAreOneJsonParamNotABadRequest() {
+        conductedCamps(900);
+        Filters f = dated();
+        f.campStatus = "conducted";
+        Filters out = camps(fake.reporting()).applyCampFilters(f);
+        assertEquals(900, out.campWindows.size());
+        String json = String.valueOf(GeoService.filterParams(out).get(GeoService.CAMPS_PARAM));
+        assertTrue(json.startsWith("[{\"v\":1,\"l\":10000,\"s\":\"2020-01-01\",\"e\":\"2020-01-02\"}"));
+        assertTrue(json.contains("\"l\":10899"));
+        assertFalse(GeoService.filterParams(out).containsKey("cv0"));
+    }
+
+    @Test
+    void moreThanTheCampCapIsStillABadRequest() {
+        conductedCamps(CampService.MAX_CAMP_WINDOWS + 1);
+        Filters f = dated();
+        f.campStatus = "conducted";
+        PageSupport.ApiError e = assertThrows(PageSupport.ApiError.class, () -> camps(fake.reporting()).applyCampFilters(f));
+        assertTrue(e.getMessage().contains("too-many-camps"));
+    }
+
+    @Test
+    void theCampLimitIsOneExistsOverTheJsonCampTable() {
+        Filters f = dated();
+        assertEquals("", GeoService.campSql("v.VanID", "v.village", "v.d", f, "VISIT"));
+        assertFalse(GeoService.filterParams(f).containsKey(GeoService.CAMPS_PARAM));
+        f.campWindows = List.of();
+        assertEquals("AND 1 = 0", GeoService.campSql("v.VanID", "v.village", "v.d", f, "VISIT"));
+        assertFalse(GeoService.filterParams(f).containsKey(GeoService.CAMPS_PARAM));
+        f.campWindows = List.of(new Filters.CampWindow(12, null, "2026-10-01", "2026-10-03"));
+        assertEquals("AND EXISTS (SELECT 1 FROM JSON_TABLE(:camps, '$[*]' COLUMNS(v BIGINT PATH '$.v', l BIGINT PATH '$.l',"
+                + " s DATE PATH '$.s', e DATE PATH '$.e')) cw WHERE v.VanID = cw.v AND v.village = cw.l"
+                + " AND v.d >= cw.s AND v.d < DATE_ADD(cw.e, INTERVAL 1 DAY)) AND VISIT",
+                GeoService.campSql("v.VanID", "v.village", "v.d", f, "VISIT"));
+        // an unknown village stays null: like village = NULL before, it matches nothing
+        assertEquals("[{\"v\":12,\"l\":null,\"s\":\"2026-10-01\",\"e\":\"2026-10-03\"}]",
+                GeoService.filterParams(f).get(GeoService.CAMPS_PARAM));
+    }
+
     @Test
     void campRowsBecomeCamps() {
         fake.rows = sql -> List.of(new AnyRow("van", 12, "state", 5, "district", 151, "tu", 1352, "facility", 88,

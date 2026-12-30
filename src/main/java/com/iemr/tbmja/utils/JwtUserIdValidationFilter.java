@@ -26,10 +26,13 @@ import java.util.Arrays;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
+
+import com.iemr.tbmja.support.Log;
 
 import jakarta.servlet.Filter;
 import jakarta.servlet.FilterChain;
@@ -97,7 +100,9 @@ public class JwtUserIdValidationFilter implements Filter {
 			return;
 		}
 		try {
-			request.setAttribute(USER_ID_ATTRIBUTE, jwtAuthenticationUtil.validateUserIdAndJwtToken(jwtToken));
+			Integer userId = jwtAuthenticationUtil.validateUserIdAndJwtToken(jwtToken);
+			request.setAttribute(USER_ID_ATTRIBUTE, userId);
+			MDC.put(Log.USER, String.valueOf(userId));
 		} catch (Exception e) {
 			logger.warn("Rejected request to {}: {}", request.getRequestURI(), e.getMessage());
 			errorResponseWriter.write(request, response, HttpStatus.UNAUTHORIZED,

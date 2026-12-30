@@ -49,8 +49,11 @@ import java.util.function.Supplier;
 public class CampService {
 
     public static final int DEFAULT_DAYS = 30;
-    /** Above this many matching camps the SQL gets too long; the caller must narrow the filter. */
-    static final int MAX_CAMP_WINDOWS = 800;
+    /**
+     * Above this many matching camps the caller must narrow the filter. The camps go to SQL as one JSON param
+     * (GeoService.CAMP_TABLE), so this only bounds that param's size (about 60 bytes a camp).
+     */
+    static final int MAX_CAMP_WINDOWS = 20_000;
     private static final TypeReference<List<Map<String, Object>>> ROWS = new TypeReference<>() { };
     /** Visit date of a flow row: the visit, else registration, else row creation. */
     static final String VISIT_DAY = "COALESCE(bf.visitDate, bf.registrationDate, bf.created_date)";

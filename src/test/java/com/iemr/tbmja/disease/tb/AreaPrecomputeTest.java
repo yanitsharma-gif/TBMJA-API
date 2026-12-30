@@ -114,13 +114,15 @@ class AreaPrecomputeTest {
         Map<String, Object> params = new HashMap<>();
         String ind = t.aggSql(camp(""), params);
         assertTrue(ind.contains("FROM db_reporting.tbmja_agg_area_screen a"));
-        assertTrue(ind.contains("a.camp_van = :cv1 AND a.village_id = :cvl1"));
-        assertTrue(ind.contains("(a.camp_prev IS NULL OR a.camp_prev < :cs0)"));
+        assertTrue(ind.contains("AND EXISTS (SELECT 1 FROM JSON_TABLE(:camps, '$[*]' COLUMNS("));
+        assertTrue(ind.contains("a.camp_van = cw.v AND a.village_id = cw.l"));
+        assertTrue(ind.contains("(a.camp_prev IS NULL OR a.camp_prev < cw.s)"));
         assertFalse(ind.contains("camp_first"));
-        assertEquals(14, params.get("cv1"));
+        assertFalse(ind.contains(":cv0"));
+        assertTrue(String.valueOf(params.get("camps")).contains("\"v\":14"));
         assertTrue(t.gapAggSql(camp(""), new HashMap<>()).contains("tbmja_agg_area_screen"));
         assertTrue(t.aggSql(camp(Filters.REGISTRATION), new HashMap<>()).contains("tbmja_agg_area_reg"));
-        assertTrue(t.areaAggSql(camp(""), district(), new HashMap<>()).contains("a.camp_day >= :cs0"));
+        assertTrue(t.areaAggSql(camp(""), district(), new HashMap<>()).contains("a.camp_day >= cw.s"));
     }
 
     @Test
@@ -185,7 +187,7 @@ class AreaPrecomputeTest {
         assertNotNull(s.unscreenedAgg(byRegistration()));
         assertTrue(fake.ran("CASE WHEN a.scr_ever = 0 THEN a.people ELSE 0 END"));
         assertNotNull(s.unscreenedAgg(camp("")));
-        assertTrue(fake.ran("a.camp_van = :cv0"));
+        assertTrue(fake.ran("a.camp_van = cw.v"));
         assertTrue(fake.ran("WHEN (a.reg = 0 AND (a.prev_day IS NULL OR a.prev_day < :from)"));
         // two vans: the per-person query
         service(true, true);
@@ -227,7 +229,7 @@ class AreaPrecomputeTest {
         assertNotNull(s.matrixAgg(camp("")));
         assertTrue(fake.ran("a.age_band = 0"));
         assertTrue(fake.ran("(a.sym_next IS NOT NULL AND a.sym_next < DATE_ADD(:to, INTERVAL 1 DAY)) OR (a.asym_next"));
-        assertTrue(fake.ran("a.camp_van = :cv0"));
+        assertTrue(fake.ran("a.camp_van = cw.v"));
         // not by registration, no camp: the screened matrix table
         fake.calls.clear();
         assertNotNull(s.matrixAgg(DashboardFixtures.dated()));
@@ -267,7 +269,7 @@ class AreaPrecomputeTest {
         assertTrue(fake.ran("FROM db_reporting.tbmja_agg_reg_area a"));
         assertTrue(fake.ran("FROM db_reporting.tbmja_agg_household_camp a"));
         assertTrue(fake.ran("FROM db_reporting.tbmja_agg_analysis_camp a"));
-        assertTrue(fake.ran("a.camp_van = :cv0"));
+        assertTrue(fake.ran("a.camp_van = cw.v"));
         // without a camp limit: the tables as before
         fake.calls.clear();
         assertNotNull(new TbScreeningService(fake.db, fake.geo(), FakeDb.cache(), fake.reporting())

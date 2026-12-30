@@ -253,13 +253,10 @@ public class Reporting {
         String where = placeAndTeam(F, a, params);
         if (F.campWindows == null) return where + " AND " + a + ".camp_first = 1";
         if (F.campWindows.isEmpty()) return "AND 1 = 0";
-        List<String> ors = new ArrayList<>();
-        for (int i = 0; i < F.campWindows.size(); i++) {
-            ors.add("(" + a + ".camp_van = :cv" + i + " AND " + a + ".village_id = :cvl" + i
-                    + " AND " + a + ".camp_day >= :cs" + i + " AND " + a + ".camp_day < DATE_ADD(:ce" + i + ", INTERVAL 1 DAY)"
-                    + " AND (" + a + ".camp_prev IS NULL OR " + a + ".camp_prev < :cs" + i + "))");
-        }
-        return where + " AND (" + String.join("\n    OR ", ors) + ")";
+        // one EXISTS over the camp table (GeoService.CAMP_TABLE, param from placeAndTeam's filterParams), not an OR per camp
+        return where + " AND EXISTS (SELECT 1 FROM " + GeoService.CAMP_TABLE + " WHERE " + a + ".camp_van = cw.v AND "
+                + a + ".village_id = cw.l AND " + a + ".camp_day >= cw.s AND " + a + ".camp_day < DATE_ADD(cw.e, INTERVAL 1 DAY)"
+                + " AND (" + a + ".camp_prev IS NULL OR " + a + ".camp_prev < cw.s))";
     }
 
     /** Whether the area tables are built, and whether anyone's camp days are on more than one van. */

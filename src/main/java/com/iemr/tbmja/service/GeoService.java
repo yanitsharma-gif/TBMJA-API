@@ -81,14 +81,38 @@ public class GeoService {
         for (int i = 0; i < teams.size(); i++) params.put("stm" + i, teams.get(i));
         if (!F.from.isEmpty()) params.put("from", F.from);
         if (!F.to.isEmpty()) params.put("to", F.to);
-        List<Filters.CampWindow> camps = F.campWindows == null ? List.of() : F.campWindows;
-        for (int i = 0; i < camps.size(); i++) {
-            params.put("cv" + i, camps.get(i).vanId());
-            params.put("cvl" + i, camps.get(i).villageId());
-            params.put("cs" + i, camps.get(i).start());
-            params.put("ce" + i, camps.get(i).end());
-        }
+        if (F.campWindows != null && !F.campWindows.isEmpty()) params.put(CAMPS_PARAM, campsJson(F.campWindows));
         return params;
+    }
+
+    /** Param holding the matching camps as one JSON array, read by {@link #CAMP_TABLE}. */
+    public static final String CAMPS_PARAM = "camps";
+
+    /**
+     * The matching camps as a table (alias {@code cw}: v van, l village, s first day, e last day), read from the one
+     * {@link #CAMPS_PARAM} JSON param: the SQL text stays the same size however many camps match.
+     */
+    public static final String CAMP_TABLE = "JSON_TABLE(:" + CAMPS_PARAM + ", '$[*]' COLUMNS("
+            + "v BIGINT PATH '$.v', l BIGINT PATH '$.l', s DATE PATH '$.s', e DATE PATH '$.e')) cw";
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper CAMPS_JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    /** [{"v":van,"l":village (null when unknown),"s":"yyyy-MM-dd","e":"yyyy-MM-dd"}, ...] */
+    static String campsJson(List<Filters.CampWindow> camps) {
+        List<Map<String, Object>> out = new ArrayList<>(camps.size());
+        for (Filters.CampWindow c : camps) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("v", c.vanId());
+            m.put("l", c.villageId());
+            m.put("s", c.start());
+            m.put("e", c.end());
+            out.add(m);
+        }
+        try {
+            return CAMPS_JSON.writeValueAsString(out);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException("camp windows not serializable", e);
+        }
     }
 
     private static String notAssam(String alias) {
@@ -154,8 +178,8 @@ public class GeoService {
      * Camp status limit on a registration row: "" when there is none, else the row must belong to one of the
      * matching camps: the camp's van, the camp's village ({@code villageCol}, the person's address village), a
      * date inside the camp's first and last day, and ({@code visitDay}) a day on which that van actually had
-     * visits in that village, so a day between two visits does not count. Params cv/cvl/cs/ce come from
-     * {@link #filterParams}.
+     * visits in that village, so a day between two visits does not count. The camps are the {@link #CAMP_TABLE} rows
+     * (param {@link #CAMPS_PARAM} from {@link #filterParams}).
      *
      * @param visitDay condition true when van {@code vanCol} had a visit in village {@code villageCol} on the
      *                 day of {@code dateCol}: {@link #liveVisitDay} or {@code Reporting.visitDay}
@@ -163,12 +187,9 @@ public class GeoService {
     public static String campSql(String vanCol, String villageCol, String dateCol, Filters F, String visitDay) {
         if (F.campWindows == null) return "";
         if (F.campWindows.isEmpty()) return "AND 1 = 0";
-        List<String> ors = new ArrayList<>();
-        for (int i = 0; i < F.campWindows.size(); i++) {
-            ors.add("(" + vanCol + " = :cv" + i + " AND " + villageCol + " = :cvl" + i + " AND " + dateCol + " >= :cs" + i
-                    + " AND " + dateCol + " < DATE_ADD(:ce" + i + ", INTERVAL 1 DAY))");
-        }
-        return "AND (" + String.join(" OR ", ors) + ") AND " + visitDay;
+        // one EXISTS over the camp table, not an OR per camp: the same rows, any number of camps
+        return "AND EXISTS (SELECT 1 FROM " + CAMP_TABLE + " WHERE " + vanCol + " = cw.v AND " + villageCol + " = cw.l AND "
+                + dateCol + " >= cw.s AND " + dateCol + " < DATE_ADD(cw.e, INTERVAL 1 DAY)) AND " + visitDay;
     }
 
     /** {@link #campSql}'s visit-day check on the live visits (i_ben_flow_outreach, as CampService builds camps). */
